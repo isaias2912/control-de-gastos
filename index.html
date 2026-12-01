@@ -761,13 +761,14 @@ function editorConcepto(c){
     <label class="f full">Nombre<input id="ce-n" data-cd="n" value="${esc(d.n)}" maxlength="50" placeholder="Ej.: Tarjeta Naranja"></label>
     <label class="f">Grupo<select id="ce-g" data-cd="g">${GRUPOS.map(x=>`<option value="${x.id}"${d.g===x.id?" selected":""}>${x.n}</option>`).join("")}</select></label>
     <label class="f">Moneda<select id="ce-mon" data-cd="moneda"><option value="ARS"${d.moneda!=="USD"?" selected":""}>Pesos</option><option value="USD"${d.moneda==="USD"?" selected":""}>Dólares</option></select></label>
-    <label class="f full">Monto que se repite solo<input id="ce-fijo" data-cd="fijo" inputmode="decimal" value="${esc(d.fijo)}" placeholder="Vacío: lo cargás cada mes"></label>
-    <label class="f">Frecuencia<select id="ce-cada" data-cd="cada"><option value="mes"${d.cada!=="año"?" selected":""}>Mensual</option><option value="año"${d.cada==="año"?" selected":""}>Anual</option></select></label>
+    <label class="f">Frecuencia<select id="ce-cada" data-cd="cada"><option value="mes"${d.cada==="mes"?" selected":""}>Mensual</option><option value="año"${d.cada==="año"?" selected":""}>Anual</option><option value="unico"${d.cada==="unico"?" selected":""}>Única vez</option></select></label>
     ${d.cada==="año"?`<label class="f">Mes de cobro<select id="ce-mc" data-cd="mesCobro">${opcMeses(d.mesCobro)}</select></label>`:""}
+    <label class="f full">${d.cada==="unico"?"Monto (solo "+esc(mesN(c&&c.unico?c.desde:S.mes))+")":"Monto que se repite solo"}<input id="ce-fijo" data-cd="fijo" inputmode="decimal" value="${esc(d.fijo)}" placeholder="${d.cada==="unico"?"Opcional: también lo cargás en la planilla":"Vacío: lo cargás cada mes"}"></label>
+    ${d.cada==="unico"?`<p class="ayuda full" style="margin:0">Aparece solo en ${esc(mesN(c&&c.unico?c.desde:S.mes))}. Sirve para gastos o ingresos sueltos, como un arreglo o un aguinaldo.</p>`:""}
   </div>
   <div class="acciones"><button class="btn" type="button" data-g="c-guardar" data-c="${id}">Guardar</button><button class="btn sec" type="button" data-g="c-cerrar">Cancelar</button>
-  ${c?(conf?`<span class="ayuda">¿Lo sacás desde ${esc(mesN())}? Los meses anteriores quedan como están.</span><button class="btn peligro firme" type="button" data-g="c-quitar" data-c="${id}">Sí, sacar</button><button class="btn peligro" type="button" data-g="noconf">No</button>`
-    :`<button class="btn peligro" type="button" data-g="c-prequitar" data-c="${id}">Sacar desde ${esc(mesN())}</button>`):""}</div></div>`;
+  ${c?(conf?(c.unico?`<span class="ayuda">¿Lo borrás? También se borra su monto.</span><button class="btn peligro firme" type="button" data-g="c-quitar" data-c="${id}">Sí, borrar</button>`:`<span class="ayuda">¿Lo sacás desde ${esc(mesN())}? Los meses anteriores quedan como están.</span><button class="btn peligro firme" type="button" data-g="c-quitar" data-c="${id}">Sí, sacar</button>`)+`<button class="btn peligro" type="button" data-g="noconf">No</button>`
+    :`<button class="btn peligro" type="button" data-g="c-prequitar" data-c="${id}">${c.unico?"Borrar":"Sacar desde "+esc(mesN())}</button>`):""}</div></div>`;
 }
 function puedeCopiar(t){
   const prev=sumMes(S.mes,-1);
@@ -775,7 +776,7 @@ function puedeCopiar(t){
   if(libres.some(f=>f.propio))return false;
   return libres.some(f=>valorDe(f.c,prev)!=null);
 }
-function planKey(t){return [S.mes,S.gEdit,S.cOpen,S.confirm,S.puedeEscribir,puedeCopiar(t),t.filas.map(f=>[f.c.id,f.c.n,f.g,f.c.moneda,f.c.fijo,f.c.unico,f.c.cada].join("|")).join("~")].join("#");}
+function planKey(t){return [S.mes,S.gEdit,S.cOpen,S.cDraft?S.cDraft.cada:"",S.confirm,S.puedeEscribir,puedeCopiar(t),t.filas.map(f=>[f.c.id,f.c.n,f.g,f.c.moneda,f.c.fijo,f.c.unico,f.c.cada].join("|")).join("~")].join("#");}
 function planHTML(t){
   let h=`<div class="tarjeta plan"><div class="cab"><h3>Planilla de ${esc(mesN())}</h3>${S.puedeEscribir?`<button class="btn sec chico" type="button" data-g="editar">${S.gEdit?"Listo":"Editar renglones"}</button>`:""}</div>`;
   if(!S.gEdit&&S.puedeEscribir&&puedeCopiar(t))h+=`<div class="vacio" style="padding:14px"><p>¿Arrancás ${esc(mesN())}? Copiá los montos de ${esc(mesN(sumMes(S.mes,-1)))} y después cambiá los que sean distintos.</p><button class="btn" type="button" data-g="copiar-mes">Copiar montos de ${esc(mesN(sumMes(S.mes,-1)))}</button></div>`;
@@ -889,11 +890,13 @@ async function copiarMes(){
 function primerMesConDatos(){let m=S.mes;for(const d of Object.values(S.montos))if(d&&d.mes&&d.mes<m)m=d.mes;for(const c of S.compras)if(c.mes&&c.mes<m)m=c.mes;return m;}
 async function guardarConcepto(id){
   const d=S.cDraft||{},n=String(d.n||"").trim().slice(0,50);if(!n){toast("Poné un nombre.");return;}
-  const ft=String(d.fijo??"").trim(),fijo=ft===""?null:num(ft);if(ft!==""&&!(fijo>=0)){toast("El monto que se repite no es un número.");return;}
-  const g=GORD[d.g]!==undefined?d.g:"fijo",base={n,g,moneda:d.moneda==="USD"?"USD":"ARS",fijo,cada:d.cada==="año"?"año":"mes",mesCobro:mesCobro(d)};
+  const unico=d.cada==="unico",ft=String(d.fijo??"").trim(),valor=ft===""?null:num(ft);if(ft!==""&&!(valor>=0)){toast("El monto no es un número.");return;}
+  const fijo=unico?null:valor;
+  const g=GORD[d.g]!==undefined?d.g:"fijo",base={n,g,moneda:d.moneda==="USD"?"USD":"ARS",fijo,cada:d.cada==="año"?"año":"mes",mesCobro:mesCobro(d),unico};
+  const guardarUnico=async(cid,m)=>{if(!unico||valor==null)return;const md=montoDoc(m,cid);await db.collection("montos").doc(mid(m,cid)).set({mes:m,c:cid,monto:valor,pagado:!!(md&&md.pagado),enTarjeta:!!(md&&md.enTarjeta)});};
   const ordenNuevo=Math.max(0,...S.conceptos.filter(c=>grupoDe(c)===g).map(c=>c.orden||0))+1;
   try{
-    if(!id){await db.collection("conceptos").doc(g+"-"+slug(n)+"-"+rid()).set(Object.assign(base,{desde:S.mes,hasta:null,unico:false,orden:ordenNuevo}));}
+    if(!id){const nid=g+"-"+slug(n)+"-"+rid();await db.collection("conceptos").doc(nid).set(Object.assign(base,{desde:S.mes,hasta:unico?S.mes:null,orden:ordenNuevo}));await guardarUnico(nid,S.mes);}
     else{
       const c=S.conceptos.find(x=>x.id===id);if(!c)return;
       if(c.fijo!=null&&!c.unico&&(fijo!==Number(c.fijo)||base.moneda!==c.moneda||base.cada!==(c.cada||"mes"))){
@@ -901,7 +904,10 @@ async function guardarConcepto(id){
         while(m<=fin&&i++<60){if(enRango(c,m)&&cobraEn(c,m)&&!montoDoc(m,c.id))await db.collection("montos").doc(mid(m,c.id)).set({mes:m,c:c.id,monto:Number(c.fijo),pagado:false,enTarjeta:false});m=sumMes(m,1);}
       }
       const upd=Object.assign({},base);if(grupoDe(c)!==g)upd.orden=ordenNuevo;
+      if(unico&&!c.unico){upd.desde=S.mes;upd.hasta=S.mes;}
+      if(!unico&&c.unico){upd.desde=c.desde||S.mes;upd.hasta=null;}
       await db.collection("conceptos").doc(id).update(upd);
+      await guardarUnico(id,unico&&c.unico?c.desde:S.mes);
     }
     S.cOpen=null;S.cDraft=null;S.confirm=null;render();toast("Guardado");
   }catch(e){falla(e);}
@@ -963,7 +969,7 @@ document.addEventListener("click",e=>{
   else if(a==="ir-mes"){S.mes=b.dataset.mes;render();$("#g-top").scrollIntoView({behavior:suave(),block:"start"});}
   else if(a==="editar"){S.gEdit=!S.gEdit;S.cOpen=null;S.cDraft=null;S.confirm=null;vistaGastos();}
   else if(a==="c-abrir"){const c=S.conceptos.find(x=>x.id===cid);if(!c)return;
-    if(S.cOpen===cid){S.cOpen=null;S.cDraft=null;}else{S.cOpen=cid;S.cDraft={n:c.n||"",g:grupoDe(c),moneda:c.moneda==="USD"?"USD":"ARS",fijo:c.fijo!=null?fIn(c.fijo):"",cada:c.cada==="año"?"año":"mes",mesCobro:String(mesCobro(c))};}
+    if(S.cOpen===cid){S.cOpen=null;S.cDraft=null;}else{S.cOpen=cid;const du=c.unico?montoDoc(c.desde,c.id):null;S.cDraft={n:c.n||"",g:grupoDe(c),moneda:c.moneda==="USD"?"USD":"ARS",fijo:c.unico?(du&&du.monto!=null?fIn(du.monto):""):(c.fijo!=null?fIn(c.fijo):""),cada:c.unico?"unico":(c.cada==="año"?"año":"mes"),mesCobro:String(mesCobro(c))};}
     S.confirm=null;vistaGastos();}
   else if(a==="c-nuevo"){const g=b.dataset.grupo;S.cOpen="nuevo:"+g;S.cDraft={n:"",g,moneda:g==="subs"?"USD":"ARS",fijo:"",cada:"mes",mesCobro:String(parseInt(S.mes.slice(5)))};S.confirm=null;vistaGastos();setTimeout(()=>{const i=$("#ce-n");if(i)i.focus();},60);}
   else if(a==="c-cerrar"){S.cOpen=null;S.cDraft=null;S.confirm=null;vistaGastos();}
